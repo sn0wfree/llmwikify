@@ -219,6 +219,20 @@ d81d786a docs(auth): P6 share_tokens 范围
 | `test_cli_auth.py`（P2/P3/P3b 增量） | +21 | 用户生命周期 / grant / group |
 | `test_interfaces_auth.py`（P5 增量） | +5 | grants API / 权限矩阵 |
 
+### 5.1 后续补的单元测试（2026-11-16）
+
+裁决层与管理面的 **e2e 已覆盖，但纯函数边界未被锁定** —— 补成可直接跑的单元测试：
+
+| 文件 | 条数 | 覆盖 |
+|---|---:|---|
+| `test_interfaces_auth_middleware_units.py` | 25 | `_wiki_id_from_path` 路径形态矩阵 · `_extract_token` cookie/header 优先级与大小写 · `_is_excluded` 排除清单 · `_check_wikis_claim` legacy 判定 · `dispatch` 四个短路分支（local_mode / excluded / 无 token 401 / 坏 token 401） |
+| `test_interfaces_auth_routes_units.py` | 16 | `_user_to_dict`（local_mode 掩码 email、can_edit）· `_known_wiki_ids`（无 registry / 枚举 / 异常吞掉）· `_build_user_claims`（admin 通配 / 非 admin 快照 / **PAT scope 作为上限**）· `_resolve_effective_host`（hostname 优先 + env 回落） |
+| `test_apps_chat_agent_microcompact.py` | 15 | marker **多行格式契约** · 跳过规则（关闭 / 工具不在白名单 / 未超阈值 / 恰好等于阈值）· 原文缓存与 `spec.compacted()` · `chars_saved` 计算 · counter 聚合 |
+
+> 顺带修正 `AGENTS.md` 的 microcompact marker 描述 —— 原记录写成单行
+> `... Kept: M chars ID: ...`，与实现（多行、`Kept: M chars (head)`、`tool_call_id:`）
+> 不符；marker 是 LLM 可见的契约，已按实现改正。
+
 ---
 
 ## 6. 后续（明确 defer）
