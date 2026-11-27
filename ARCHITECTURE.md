@@ -661,7 +661,7 @@ applies to the initial connection only.
 
 ## Testing
 
-- **5201 Python tests** collected (`pytest --collect-only -q`, `tests/ab_testing` excluded)
+- **5363 Python tests** collected (`pytest --collect-only -q`, `tests/ab_testing` excluded)
 - Frontend: Vitest + React Testing Library (`ui/webui`)
 - pytest with coverage target ≥ 85%
 - Test isolation via temp directories
@@ -672,6 +672,17 @@ pytest                                           # all tests
 pytest tests/test_apps_chat_agent_runner_v2.py    # ChatRunnerV2
 pytest tests/test_v022_relations.py              # graph relations
 pytest tests/test_foundation_auth_authorize.py   # authorization decision
+```
+
+Pure-helper unit tests (no server, no filesystem fixtures beyond `tmp_path`):
+
+```bash
+pytest tests/test_kernel_multi_wiki_search.py           # scope resolution + search branches
+pytest tests/test_kernel_multi_wiki_cross_search.py     # backend passthrough / failure tolerance
+pytest tests/test_kernel_storage_query_sink_helpers.py  # hashing / similarity / suggestions
+pytest tests/test_apps_wiki_tool_registry_helpers.py    # slug / source hash / citation linkify
+pytest tests/test_apps_chat_agent_microcompact.py       # compaction marker contract
+pytest tests/test_interfaces_auth_middleware_units.py   # path/token/exclusion helpers
 ```
 
 ---
