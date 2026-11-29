@@ -56,7 +56,12 @@ def _close_open_brackets(text: str) -> str:
         elif c in "}]":
             if stack and stack[-1] == c:
                 stack.pop()
-    closing = '"' if in_string else ""
+    if in_string:
+        # A trailing lone backslash would escape the quote we are about
+        # to add, so close the escape itself first: `x\` -> `x\\"`.
+        closing = '\\' + '"' if escape_next else '"'
+    else:
+        closing = ""
     closing += "".join(reversed(stack))
     return text + closing
 

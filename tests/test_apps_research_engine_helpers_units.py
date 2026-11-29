@@ -88,6 +88,24 @@ def test_repair_handles_escaped_backslashes():
     assert out == {"a": "path\\and more"}
 
 
+def test_repair_survives_a_trailing_lone_backslash():
+    """A cut that lands right after ``\\`` must not eat the closing quote.
+
+    Regression: the added quote was escaped by the dangling backslash,
+    so the whole response used to fail to parse.
+    """
+    raw = '{"a": "x' + chr(92)
+    assert _repair_truncated_json(raw) == {"a": "x" + chr(92)}
+
+
+def test_repair_survives_a_cut_inside_an_escape_sequence():
+    raw = '{"note": "line1' + chr(92) + "nline2" + chr(92)
+    out = _repair_truncated_json(raw)
+    assert out is not None
+    assert out["note"].startswith("line1\nline2")
+    assert out["note"].endswith(chr(92))
+
+
 def test_repair_closes_both_string_and_brackets_when_needed():
     out = _repair_truncated_json('{"a": 1, "b": {"c": "tail')
     assert out == {"a": 1, "b": {"c": "tail"}}
