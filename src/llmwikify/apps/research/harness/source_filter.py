@@ -63,6 +63,13 @@ class SourceFilter:
         "cookie policy",
     ]
 
+    # The content heuristic only applies to short bodies. ``content`` comes
+    # from trafilatura / Jina Reader, which already strip boilerplate, so a
+    # long article never has a meaningful navigation-word share.
+    NAV_CONTENT_MAX_CHARS = 500
+    # How many *distinct* navigation phrases must appear before rejecting.
+    NAV_CONTENT_MIN_HITS = 3
+
     def __init__(self, config: dict[str, Any] | None = None) -> None:
         config = config or {}
         self.min_content_length = config.get("source_min_content_length", 100)
@@ -243,19 +250,30 @@ class SourceFilter:
         return url
 
     def _is_nav_page(self, title: str, content: str) -> bool:
-        """Detect navigation pages."""
+        """Detect navigation pages.
+
+        Two signals, in order of reliability:
+
+        1. **Title patterns** (`NAV_PAGE_PATTERNS`) — extractors report the
+           page title but never judge whether the page is useful, so this is
+           the cheap, precise signal.
+        2. **Content keywords**, only for short bodies. The keywords are
+           phrases ("privacy policy"), so they are matched as substrings,
+           not single tokens. Long bodies are skipped: they have already
+           been through trafilatura / Jina boilerplate removal, so the
+           navigation share there is always near zero.
+        """
         title_lower = title.lower()
         for pattern in self.NAV_PAGE_PATTERNS:
             if pattern.lower() in title_lower:
                 return True
 
-        if content:
-            words = content.lower().split()
-            if len(words) > 0:
-                nav_count = sum(1 for w in words if w in self.NAV_CONTENT_KEYWORDS)
-                if nav_count / len(words) > 0.5:
-                    return True
-        return False
+        if not content or len(content) > self.NAV_CONTENT_MAX_CHARS:
+            return False
+
+        content_lower = content.lower()
+        hits = sum(1 for kw in self.NAV_CONTENT_KEYWORDS if kw in content_lower)
+        return hits >= self.NAV_CONTENT_MIN_HITS
 
     def _score_domain(self, url: str) -> float:
         """Score domain authority (0.0-1.0)."""

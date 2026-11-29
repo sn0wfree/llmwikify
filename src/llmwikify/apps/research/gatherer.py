@@ -198,27 +198,28 @@ class WebSearchStrategy(SourceStrategy):
         """Fetch web content for each URL and add to context."""
         tasks = [gatherer._fetch_url(source_type, u) for u in urls_to_fetch]
         contents = await asyncio.gather(*tasks, return_exceptions=True)
-        for fetch_url, content in zip(urls_to_fetch, contents, strict=False):
-            if isinstance(content, Exception):
-                logger.warning("Fetch failed for %s: %s", fetch_url, content)
+        for fetch_url, fetched in zip(urls_to_fetch, contents, strict=False):
+            if isinstance(fetched, BaseException):
+                logger.warning("Fetch failed for %s: %s", fetch_url, fetched)
                 continue
-            if not content:
+            text, page_title = fetched
+            if not text:
                 continue
             if gatherer._normalize_url(fetch_url) in ctx.seen_urls:
                 continue
-            content = str(content)[: gatherer._max_content]
+            content = str(text)[: gatherer._max_content]
             # Apply source filter
             source_candidate = {
                 "url": fetch_url,
                 "content": content,
                 "source_type": source_type,
-                "title": fetch_url,
+                "title": page_title,
             }
             kept, _ = gatherer._source_filter.filter_sources([source_candidate], query)
             if not kept:
                 logger.debug("Source filtered out: %s", fetch_url)
                 continue
-            gatherer._add_source(ctx, sq_id, source_type, fetch_url, fetch_url, content)
+            gatherer._add_source(ctx, sq_id, source_type, fetch_url, page_title, content)
 
     def _gather_wiki_pages(
         self,
@@ -278,7 +279,7 @@ class WebFetchStrategy(SourceStrategy):
 
         for fetch_url in urls_to_fetch:
             try:
-                content = await gatherer._fetch_url(source_type, fetch_url)
+                content, page_title = await gatherer._fetch_url(source_type, fetch_url)
                 if not content:
                     continue
                 content = content[: gatherer._max_content]
@@ -289,7 +290,7 @@ class WebFetchStrategy(SourceStrategy):
                     "url": fetch_url,
                     "content": content,
                     "source_type": source_type,
-                    "title": fetch_url,
+                    "title": page_title,
                 }
                 kept, _ = gatherer._source_filter.filter_sources(
                     [source_candidate], query
@@ -298,7 +299,7 @@ class WebFetchStrategy(SourceStrategy):
                     logger.debug("Source filtered out: %s", fetch_url)
                     continue
                 gatherer._add_source(
-                    ctx, sq_id, source_type, fetch_url, fetch_url, content
+                    ctx, sq_id, source_type, fetch_url, page_title, content
                 )
             except Exception as e:
                 logger.warning("Fetch failed for %s: %s", fetch_url, e)
@@ -598,19 +599,24 @@ class SourceGatherer:
 
         return ctx.events
 
-    async def _fetch_url(self, source_type: str, url: str) -> str:
-        """Fetch content from a URL based on source type, with retry and hard timeout."""
+    async def _fetch_url(self, source_type: str, url: str) -> tuple[str, str]:
+        """Fetch content from a URL based on source type, with retry and hard timeout.
+
+        Returns ``(text, title)``. The extractor supplies the real page
+        title; it falls back to the URL when there is none, so callers can
+        hand the source filter a genuine title instead of the URL.
+        """
         max_attempts = 2
         hard_timeout = 20
 
-        def _do_fetch_sync() -> str:
+        def _do_fetch_sync() -> tuple[str, str]:
             if source_type == "youtube":
                 result = extract_youtube(url)
                 if result.source_type == "error":
                     raise ValueError(
                         result.metadata.get("error", "YouTube extraction failed")
                     )
-                return result.text
+                return result.text, result.title or url
             elif source_type == "pdf":
                 if url.startswith(("http://", "https://")):
                     result = extract_url(url)
@@ -618,7 +624,7 @@ class SourceGatherer:
                         raise ValueError(
                             result.metadata.get("error", "PDF URL extraction failed")
                         )
-                    return result.text
+                    return result.text, result.title or url
                 else:
                     from pathlib import Path
 
@@ -629,14 +635,14 @@ class SourceGatherer:
                     raise ValueError(
                         result.metadata.get("error", "PDF extraction failed")
                     )
-                return result.text
+                return result.text, result.title or url
             elif source_type == "web":
                 result = extract_url(url)
                 if result.source_type == "error":
                     raise ValueError(
                         result.metadata.get("error", "Web extraction failed")
                     )
-                return result.text
+                return result.text, result.title or url
             else:
                 raise ValueError(f"Unsupported source_type: {source_type}")
 

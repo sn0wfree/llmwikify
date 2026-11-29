@@ -7,6 +7,8 @@ research integration tests.
 
 from __future__ import annotations
 
+import pytest
+
 from llmwikify.apps.research.gatherer import (
     GatherContext,
     SourceGatherer,
@@ -156,3 +158,114 @@ def test_add_source_truncates_the_content_preview():
     g._add_source(ctx, "sq1", "web", "https://a", "A", "x" * 2000)
     assert len(g.session_manager.calls[0]["content_preview"]) == 500
     assert g.session_manager.calls[0]["content_length"] == 2000
+
+
+# ── _fetch_url keeps the extractor's title ──────────────────────
+
+
+@pytest.mark.asyncio
+async def test_fetch_url_returns_text_and_the_extractor_title(monkeypatch):
+    from llmwikify.apps.research import gatherer as gatherer_mod
+    from llmwikify.foundation.extractors.base import ExtractedContent
+
+    monkeypatch.setattr(
+        gatherer_mod,
+        "extract_url",
+        lambda url, timeout=None: ExtractedContent(
+            text="body text", source_type="web", title="Real Page Title"
+        ),
+    )
+    text, title = await _gatherer()._fetch_url("web", "https://example.com/a")
+    assert text == "body text"
+    assert title == "Real Page Title"
+
+
+@pytest.mark.asyncio
+async def test_fetch_url_falls_back_to_the_url_when_the_title_is_empty(monkeypatch):
+    from llmwikify.apps.research import gatherer as gatherer_mod
+    from llmwikify.foundation.extractors.base import ExtractedContent
+
+    monkeypatch.setattr(
+        gatherer_mod,
+        "extract_url",
+        lambda url, timeout=None: ExtractedContent(
+            text="body text", source_type="web", title=""
+        ),
+    )
+    _, title = await _gatherer()._fetch_url("web", "https://example.com/b")
+    assert title == "https://example.com/b"
+
+
+@pytest.mark.asyncio
+async def test_fetch_url_raises_on_an_extraction_error(monkeypatch):
+    from llmwikify.apps.research import gatherer as gatherer_mod
+    from llmwikify.foundation.extractors.base import ExtractedContent
+
+    monkeypatch.setattr(
+        gatherer_mod,
+        "extract_url",
+        lambda url, timeout=None: ExtractedContent(
+            text="", source_type="error", title=url, metadata={"error": "boom"}
+        ),
+    )
+    with pytest.raises(ValueError, match="boom"):
+        await _gatherer()._fetch_url("web", "https://example.com/c")
+
+
+# ── the real title reaches the source filter ────────────────────
+
+
+def test_error_page_title_is_rejected_by_the_filter():
+    """Rule 3 now sees a real title, so 404-style pages are caught."""
+    from llmwikify.apps.research.harness.source_filter import SourceFilter
+
+    sf = SourceFilter()
+    kept, rejected = sf.filter_sources(
+        [
+            {
+                "url": "https://example.com/missing",
+                "content": "x" * 200,
+                "source_type": "web",
+                "title": "Page Not Found",
+            }
+        ],
+        "gold",
+    )
+    assert kept == []
+    assert len(rejected) == 1
+
+
+def test_navigation_short_page_is_rejected_by_the_filter():
+    from llmwikify.apps.research.harness.source_filter import SourceFilter
+
+    sf = SourceFilter()
+    kept, _ = sf.filter_sources(
+        [
+            {
+                "url": "https://example.com/",
+                "content": "Home Products About Us Contact Privacy Policy Terms of Service",
+                "source_type": "web",
+                "title": "Example",
+            }
+        ],
+        "gold",
+    )
+    assert kept == []
+
+
+def test_a_normal_article_survives_the_filter():
+    from llmwikify.apps.research.harness.source_filter import SourceFilter
+
+    sf = SourceFilter()
+    kept, _ = sf.filter_sources(
+        [
+            {
+                "url": "https://arxiv.org/abs/1",
+                "content": "# Gold\n\n" + "Gold mining extracts gold. " * 60,
+                "source_type": "web",
+                "title": "Gold Mining Overview",
+            }
+        ],
+        "gold",
+    )
+    assert len(kept) == 1

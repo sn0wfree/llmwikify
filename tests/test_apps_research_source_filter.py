@@ -253,26 +253,41 @@ def test_non_nav_title_is_not_a_nav_page():
     assert _sf()._is_nav_page("Gold Mining Overview", "some real content") is False
 
 
-def test_nav_page_content_check_only_matches_single_word_keywords():
-    """Known limitation: 4 of the 6 content keywords are phrases.
-
-    ``NAV_CONTENT_KEYWORDS`` holds ``"about us"``, ``"privacy policy"``,
-    ``"terms of service"`` and ``"cookie policy"``, but the check is a
-    plain ``word in list`` membership test over single tokens, so those
-    four can never match. Only ``"home"`` and ``"contact"`` are live.
-    """
+def test_nav_page_content_check_matches_phrases():
+    """Keywords are phrases, matched as substrings rather than tokens."""
     sf = _sf()
-    phrases = "home contact about us privacy policy terms of service cookie policy"
-    assert sf._is_nav_page("Some Title", phrases) is False
+    content = "Home Products About Us Contact Privacy Policy Terms of Service"
+    assert sf._is_nav_page("Some Title", content) is True
 
-    single_words = "home contact home contact"
-    assert sf._is_nav_page("Some Title", single_words) is True
+
+def test_nav_page_needs_three_distinct_phrases():
+    sf = _sf()
+    # two phrases only
+    assert sf._is_nav_page("Some Title", "Home About Us Products Pricing") is False
+    # three phrases
+    assert (
+        sf._is_nav_page("Some Title", "Home About Us Contact Privacy Policy")
+        is True
+    )
 
 
 def test_a_few_nav_keywords_in_real_content_is_not_a_nav_page():
     sf = _sf()
     content = "home contact " + " ".join(["real words"] * 20)
     assert sf._is_nav_page("Some Title", content) is False
+
+
+def test_nav_content_heuristic_is_skipped_for_long_bodies():
+    """Long bodies have already been through boilerplate removal.
+
+    The same navigation-heavy text is ignored once it exceeds the
+    short-body limit, because a real article's navigation share is ~0.
+    """
+    sf = _sf()
+    nav = "Home About Us Contact Privacy Policy "
+    assert sf._is_nav_page("Some Title", nav) is True
+    padded = nav + "x" * SourceFilter.NAV_CONTENT_MAX_CHARS
+    assert sf._is_nav_page("Some Title", padded) is False
 
 
 # ── compute_quality_score ─────────────────────────────────────────

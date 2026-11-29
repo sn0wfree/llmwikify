@@ -215,9 +215,9 @@ class TestGathererWebSearchLogging:
             ]
         )
 
-        # Mock _fetch_url to return placeholder content
+        # Mock _fetch_url to return placeholder (text, title)
         async def fake_fetch_url(source_type, url):
-            return f"<html>content for {url}</html>"
+            return f"<html>content for {url}</html>", f"Title for {url}"
 
         with patch(
             "llmwikify.foundation.web.search.WebSearch",
