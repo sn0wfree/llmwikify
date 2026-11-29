@@ -16,18 +16,47 @@ from llmwikify.apps.research.engine_helpers import (
 # ── _repair_truncated_json ───────────────────────────────────────
 
 
-def test_repair_drops_everything_after_the_last_comma():
-    """Known lossy heuristic: the repairer truncates at the final comma.
+def test_repair_preserves_complete_values_including_the_tail():
+    """Closing brackets on the full text keeps every complete value.
 
-    ``safe_json_loads`` only reaches here after ``json.loads`` already
-    failed, so well-formed input is never subject to this. But a
-    complete-looking value that happens to contain a comma is still cut
-    back to the last comma — the tail is discarded rather than guessed.
+    Regression: the repairer used to cut at the last comma, silently
+    dropping the tail (``2`` here, or a whole subtree when the cut
+    landed inside a nested object).
     """
-    assert _repair_truncated_json('{"a": 1, "b": [1, 2]}') == {"a": 1, "b": [1]}
+    assert _repair_truncated_json('{"a": 1, "b": [1, 2, 3]}') == {
+        "a": 1,
+        "b": [1, 2, 3],
+    }
+    assert _repair_truncated_json('{"items": ["x", "y", "z"') == {
+        "items": ["x", "y", "z"]
+    }
+
+
+def test_repair_rescues_a_complete_nested_subtree():
+    """The whole ``b`` subtree is complete; only its closers are missing.
+
+    Regression: cutting at the last comma used to discard ``b`` entirely.
+    """
+    out = _repair_truncated_json('{"a": 1, "b": {"c": {"d": 2')
+    assert out == {"a": 1, "b": {"c": {"d": 2}}}
+
+
+def test_repair_rescues_a_truncated_report_payload():
+    """The realistic shape: a summary plus an array of findings."""
+    raw = '{"summary": "ok", "findings": [{"t": "a"}, {"t": "b"}, {"t": "c"'
+    assert _repair_truncated_json(raw) == {
+        "summary": "ok",
+        "findings": [{"t": "a"}, {"t": "b"}, {"t": "c"}],
+    }
+
+
+def test_repair_leaves_a_complete_object_untouched():
+    assert _repair_truncated_json('{"a": 1, "b": 2}') == {"a": 1, "b": 2}
+    assert _repair_truncated_json('{"a": 1}') == {"a": 1}
 
 
 def test_repair_closes_a_truncated_object_after_a_complete_pair():
+    """A dangling trailing comma forces the last-comma fallback."""
     out = _repair_truncated_json('{"a": 1, "b": 2, "c": 3,')
     assert out == {"a": 1, "b": 2, "c": 3}
 
@@ -43,8 +72,9 @@ def test_repair_closes_an_unterminated_string():
 
 
 def test_repair_keeps_the_complete_part_of_a_truncated_string():
+    """Only the open string is closed; the earlier pair survives intact."""
     out = _repair_truncated_json('{"a": "done", "b": "unfinis')
-    assert out == {"a": "done"}
+    assert out == {"a": "done", "b": "unfinis"}
 
 
 def test_repair_handles_escaped_quotes_inside_strings():
@@ -60,7 +90,7 @@ def test_repair_handles_escaped_backslashes():
 
 def test_repair_closes_both_string_and_brackets_when_needed():
     out = _repair_truncated_json('{"a": 1, "b": {"c": "tail')
-    assert out == {"a": 1}
+    assert out == {"a": 1, "b": {"c": "tail"}}
 
 
 def test_repair_uses_the_fallback_when_there_is_no_comma():

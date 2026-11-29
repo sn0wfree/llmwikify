@@ -30,22 +30,16 @@ import logging
 from typing import Any, cast
 
 
-def _repair_truncated_json(text: str) -> Any | None:
-    """Try to parse truncated JSON by closing open brackets.
+def _close_open_brackets(text: str) -> str:
+    """Append whatever is needed to close ``text``'s open string/brackets.
 
-    LLM responses often get cut mid-string due to max_tokens.
-    This finds the last safe position (after a complete value)
-    and closes any open objects/arrays.
-
-    Returns the parsed object, or None if repair fails.
+    Returns ``text`` unchanged when it is already balanced, so the result
+    can be handed straight to ``json.loads``.
     """
-    # Track open brackets to know what to close
     stack: list[str] = []
-    last_safe = -1  # position after last complete key-value pair
     in_string = False
     escape_next = False
-
-    for i, c in enumerate(text):
+    for c in text:
         if escape_next:
             escape_next = False
             continue
@@ -57,62 +51,68 @@ def _repair_truncated_json(text: str) -> Any | None:
             continue
         if in_string:
             continue
-        # Outside string
         if c in "{[":
             stack.append("}" if c == "{" else "]")
         elif c in "}]":
             if stack and stack[-1] == c:
                 stack.pop()
-        elif c == "," and not in_string:
-            last_safe = i  # position after a complete value
+    closing = '"' if in_string else ""
+    closing += "".join(reversed(stack))
+    return text + closing
 
-    if last_safe >= 0:
-        # Truncate at last safe position and re-scan for bracket state
-        truncated = text[:last_safe].rstrip()
-        # Re-scan truncated text to get correct bracket stack
-        t_stack: list[str] = []
-        t_in_string = False
-        t_escape = False
-        for c in truncated:
-            if t_escape:
-                t_escape = False
-                continue
-            if c == "\\" and t_in_string:
-                t_escape = True
-                continue
-            if c == '"':
-                t_in_string = not t_in_string
-                continue
-            if t_in_string:
-                continue
-            if c in "{[":
-                t_stack.append("}" if c == "{" else "]")
-            elif c in "}]":
-                if t_stack and t_stack[-1] == c:
-                    t_stack.pop()
-        closing = ""
-        if t_in_string:
-            closing += '"'
-        closing += "".join(reversed(t_stack))
-        candidate = truncated + closing
-        try:
-            return json.loads(candidate)
-        except json.JSONDecodeError:
-            pass
 
-    # No comma-separated safe point: try closing the unterminated
-    # string and any open brackets directly.
-    if in_string or stack:
-        closing = ""
-        if in_string:
-            closing += '"'
-        closing += "".join(reversed(stack))
-        candidate = text + closing
-        try:
-            return json.loads(candidate)
-        except json.JSONDecodeError:
-            pass
+def _last_comma_outside_string(text: str) -> int:
+    """Index of the last comma that is not inside a string literal, or -1."""
+    last = -1
+    in_string = False
+    escape_next = False
+    for i, c in enumerate(text):
+        if escape_next:
+            escape_next = False
+            continue
+        if c == "\\" and in_string:
+            escape_next = True
+            continue
+        if c == '"':
+            in_string = not in_string
+            continue
+        if not in_string and c == ",":
+            last = i
+    return last
 
+
+def _repair_truncated_json(text: str) -> Any | None:
+    """Try to parse truncated JSON by closing open brackets.
+
+    LLM responses often get cut mid-value due to max_tokens. Two
+    strategies are tried, most faithful first:
+
+    1. close whatever string/brackets are still open on the **full**
+       text. Every complete value survives, including the tail
+       (``{"a": [1, 2, 3`` → ``{"a": [1, 2, 3]}``).
+    2. if that does not parse — the cut landed mid-key, or left a
+       dangling comma — retry after cutting at the last comma outside a
+       string. The half-written tail is dropped, which is the only way
+       left to get a valid object.
+
+    Returns the parsed container, or None if neither shape parses.
+    """
+    try:
+        parsed = json.loads(_close_open_brackets(text))
+        if isinstance(parsed, (dict, list)):
+            return parsed
+    except json.JSONDecodeError:
+        pass
+
+    last_safe = _last_comma_outside_string(text)
+    if last_safe < 0:
+        return None
+    try:
+        parsed = json.loads(_close_open_brackets(text[:last_safe].rstrip()))
+        if isinstance(parsed, (dict, list)):
+            return parsed
+    except json.JSONDecodeError:
+        pass
     return None
 
 
