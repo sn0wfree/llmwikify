@@ -661,7 +661,7 @@ applies to the initial connection only.
 
 ## Testing
 
-- **5647 Python tests** collected (`pytest --collect-only -q`, `tests/ab_testing` excluded)
+- **5763 Python tests** collected (`pytest --collect-only -q`, `tests/ab_testing` excluded)
 - Frontend: Vitest + React Testing Library (`ui/webui`)
 - pytest with coverage target ≥ 85%
 - Test isolation via temp directories

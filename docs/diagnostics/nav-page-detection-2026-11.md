@@ -1,6 +1,6 @@
 # 导航页检测（`_is_nav_page`）的失效核实与修复方案
 
-> **日期**: 2026-11-16 · **状态**: 调研完成，**待拍板**（未改代码）
+> **日期**: 2026-11-16 · **状态**: ✅ **已按方案 B 实施**（commit `7f6b61e4`）
 > **位置**: `apps/research/harness/source_filter.py::_is_nav_page`
 > **起因**: 为 `source_filter` 补单元测试时，发现 6 个内容关键词里有 4 个是多词短语，
 > 而判定逻辑按**单词**精确匹配 —— 那 4 个永不命中。
@@ -149,6 +149,44 @@ if nav_count / len(words) > 0.5:      # 严格大于 0.5
 - `_normalize_url` —— 正常（语义是"在 tracking 参数处截断"，非"移除参数"）
 - `_score_*` 各维度 —— 正常，已有 43 项测试锁定
 - `_score_url_clarity` 的下限是 0.3 而非 0.0 —— 是扣分上限的必然结果，非 bug
+
+---
+
+## 7b. 实施结果（方案 B，commit `7f6b61e4`）
+
+| # | 位置 | 实际改动 |
+|---|---|---|
+| 1 | `gatherer._fetch_url` | 签名 `-> str` 改为 `-> tuple[str, str]`；4 处 `return result.text` 改为 `return result.text, result.title or url`（提取器无标题时回落 URL）；`_do_fetch_sync` 同步改注解 |
+| 2 | `gatherer._fetch_web_content` | `for fetch_url, fetched in zip(...)` 解包为 `text, page_title`；`isinstance(fetched, Exception)` 改 `BaseException`（`gather(return_exceptions=True)` 的类型要求）；`source_candidate["title"]` 与 `_add_source(...)` 都改用 `page_title` |
+| 3 | `WebFetchStrategy.gather` | 同上：`content, page_title = await gatherer._fetch_url(...)`，两处使用 `page_title` |
+| 4 | `_is_nav_page` | 短语改 `kw in content_lower`（substring）；新增 `NAV_CONTENT_MAX_CHARS = 500` 前置条件；改用 `NAV_CONTENT_MIN_HITS = 3`（**不同**短语命中数） |
+| 5 | 测试 | 更新 2 项（短语匹配、长度短路），新增 9 项（3 个 `_fetch_url` 标题用例 + 3 个 `filter_sources` 端到端 + 短语/阈值/长度各 1） |
+
+### 阈值为什么用「不同短语 ≥ 3」而不是「比例 > 0.4」
+
+- `≥3` 已是强约束 —— 需要 **3 个不同的**导航短语同时出现，正常正文中概率极低。
+- 比例条件在 `≥3` 之下是**冗余的**（长度 ≤500 的正文里 3 个短语必然有可观占比），
+  再加比例只会让阈值更难解释。
+- 配合长度上限（≤500 字符），把检测限定在"短页 + 多导航短语"这个真正有意义的场景。
+
+### 实测：修复前 vs 修复后
+
+| 输入 | 修复前 | 修复后 |
+|---|---|---|
+| 404 页（`title="Page Not Found"` 传对时） | `True`（但**生产传不到**，实际 `False`） | `True` ✅ 生产也能触发 |
+| 纯导航短页 `Home Products About Us Contact Privacy Policy Terms of Service` | `False` | `True` ✅（5 个短语命中） |
+| 短页仅 2 个导航短语 | `False` | `False` ✅ 不误杀 |
+| 500 字符以上的长正文（哪怕含导航词） | `False` | `False` ✅ 跳过内容维度 |
+| 正常研究报告正文 | `False` | `False` ✅ |
+
+### 验证
+
+| 检查 | 结果 |
+|---|---|
+| `test_apps_research_source_filter.py` | **45 passed**（原 43，+2） |
+| `test_apps_research_gatherer_units.py` | **20 passed**（原 13，+7） |
+| `test_phase4_diagnostic_logging.py` | 8 passed（mock 的 `_fetch_url` 已同步为 tuple） |
+| 四项门禁 | ruff 干净 · mypy 416 文件 0 错 · 架构 0 violation · **pytest 5763 tests / 0 failures / 0 errors** |
 
 ---
 

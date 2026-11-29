@@ -400,7 +400,7 @@ CREATE TABLE group_members (group_id TEXT REFERENCES groups(id), user_id TEXT NO
 
 ```bash
 python scripts/check_architecture.py     # 分层依赖 + 导入解析：0 violation / 0 broken import
-pytest --collect-only -q                 # 测试收集（5647，排除 tests/ab_testing）
+pytest --collect-only -q                 # 测试收集（5763，排除 tests/ab_testing）
 pytest -m e2e                            # 端到端（需要真实服务）
 curl http://localhost:8765/api/health    # 运行时健康检查
 
