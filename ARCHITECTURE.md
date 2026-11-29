@@ -661,7 +661,7 @@ applies to the initial connection only.
 
 ## Testing
 
-- **5504 Python tests** collected (`pytest --collect-only -q`, `tests/ab_testing` excluded)
+- **5572 Python tests** collected (`pytest --collect-only -q`, `tests/ab_testing` excluded)
 - Frontend: Vitest + React Testing Library (`ui/webui`)
 - pytest with coverage target ≥ 85%
 - Test isolation via temp directories
@@ -682,6 +682,8 @@ pytest tests/test_kernel_multi_wiki_cross_search.py     # backend passthrough / 
 pytest tests/test_kernel_storage_query_sink_helpers.py  # hashing / similarity / suggestions
 pytest tests/test_apps_wiki_tool_registry_helpers.py    # slug / source hash / citation linkify
 pytest tests/test_apps_chat_agent_microcompact.py       # compaction marker contract
+pytest tests/test_apps_chat_agent_text_mode_tool.py     # text-mode tool-call parsing
+pytest tests/test_kernel_skills_types.py                # SkillResult / SkillAction contract
 pytest tests/test_apps_chat_skills_workflows_executor_units.py  # skip_if / phase summaries
 pytest tests/test_apps_chat_skills_workflows_dag_validation.py  # LAL DSL dataclass guards
 pytest tests/test_apps_chat_skills_workflows_subagent_worker_units.py  # JSON extraction / prompts
