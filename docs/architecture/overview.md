@@ -414,7 +414,15 @@ python tools/auth_defect_verify.py          # 已知 auth 缺陷复现脚本：4
 graphify update .    # 刷新 graphify-out/（无 API 成本）
 ```
 
+> ⚠️ **别并行跑多个 pytest 进程**。Windows 上两个 pytest 同时加载
+> `hypothesis/_native.cp312-win_amd64.pyd` 时，其中一个会失败并打印
+> `ImportError: DLL load failed while importing _native: 应用程序控制策略已阻止此文件`
+> 加整段 traceback —— 它**不影响测试结果**（junit 里仍是 0 failure / 0 error），
+> 但会淹没输出、让人误判。串行跑完全不复现。
+> 需要可靠结果时用 junit 读取：`pytest --junitxml=out.xml`。
+
 > 维护约定：本文件是`ARCHITECTURE.md` 的图解伴生文档。
 > 架构改动（新增/删除层内模块、改变主链路）时同步更新两处。
 >
-> 最近更新：2026-11-16 —— 补入多用户授权模型（§8）、修正 shim 表、刷新规模与测试数字。
+> 最近更新：2026-11-16 —— 补入多用户授权模型（§8）、修正 shim 表、刷新规模与测试数字、
+> 记录并行 pytest 的 `_native` 噪音。
